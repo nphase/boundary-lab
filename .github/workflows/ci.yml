@@ -7,8 +7,12 @@ on:
 
 jobs:
   python-tests:
-    name: Python tests
-    runs-on: windows-latest
+    name: Python tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
       MPLBACKEND: Agg
@@ -29,6 +33,7 @@ jobs:
           python -m pip install -e ".[gui,dev]"
 
       - name: Run Ruff
+        if: runner.os == 'Windows'
         run: |
           python -m ruff check .
           python -m ruff format --check pyproject.toml scripts src tests
@@ -37,8 +42,12 @@ jobs:
         run: python -m pytest
 
   julia-cpu-tests:
-    name: Julia CPU solver tests
-    runs-on: windows-latest
+    name: Julia CPU solver tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -49,9 +58,9 @@ jobs:
           version: "1"
 
       - name: Instantiate Julia project
-        shell: pwsh
+        shell: bash
         run: julia --project=src/blab/solvers/julia_local -e "using Pkg; Pkg.instantiate()"
 
       - name: Run Julia tests
-        shell: pwsh
+        shell: bash
         run: julia --project=src/blab/solvers/julia_local src/blab/solvers/julia_local/tests/runtests.jl
