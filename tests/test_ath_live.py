@@ -1,4 +1,6 @@
 import json
+import signal
+import subprocess
 from pathlib import Path
 
 import meshio
@@ -14,6 +16,7 @@ from blab.ath import (
     ath_mirror_axes_from_config_text,
     ath_run_result_from_payload,
     ath_run_result_to_payload,
+    ath_runtime_error,
     build_ath_mesh_artifacts,
     detect_ath_radiators,
     find_physical_tag_by_name,
@@ -105,6 +108,9 @@ def test_ath_process_runner_captures_blaba_output_and_launches_gmsh_worker(tmp_p
             reduced_cleaned_msh_path=kwargs["output_dir"] / "case_reduced.msh",
         )
 
+    # Pin the direct (non-Wine) invocation the assertions below describe, so the
+    # test also passes on Linux/macOS machines without Wine installed.
+    monkeypatch.setattr("blab.ath.sys.platform", "win32")
     monkeypatch.setattr("blab.ath.subprocess.Popen", fake_popen)
     monkeypatch.setattr(AthProcessRunner, "_run_gmsh_worker", fake_worker)
 
@@ -171,6 +177,33 @@ def test_ath_process_runner_uses_wine_for_ath_exe_on_linux_or_macos(
     ]
 
 
+@pytest.mark.parametrize("platform_name", ("linux", "darwin"))
+def test_ath_runtime_error_reports_missing_wine(monkeypatch, platform_name: str) -> None:
+    monkeypatch.setattr("blab.ath.sys.platform", platform_name)
+    monkeypatch.setattr("blab.ath.shutil.which", lambda name: None)
+
+    reason = ath_runtime_error()
+
+    assert reason is not None
+    assert "requires Wine" in reason
+    assert "unaffected" in reason
+
+
+@pytest.mark.parametrize("platform_name", ("linux", "darwin"))
+def test_ath_runtime_error_is_clear_when_wine_is_installed(monkeypatch, platform_name: str) -> None:
+    monkeypatch.setattr("blab.ath.sys.platform", platform_name)
+    monkeypatch.setattr("blab.ath.shutil.which", lambda name: "/usr/bin/wine" if name == "wine" else None)
+
+    assert ath_runtime_error() is None
+
+
+def test_ath_runtime_error_is_clear_on_windows(monkeypatch) -> None:
+    monkeypatch.setattr("blab.ath.sys.platform", "win32")
+    monkeypatch.setattr("blab.ath.shutil.which", lambda name: None)
+
+    assert ath_runtime_error() is None
+
+
 def test_ath_process_runner_reports_missing_wine_on_linux(tmp_path: Path, monkeypatch) -> None:
     ath_dir = tmp_path / "ath"
     ath_dir.mkdir()
@@ -189,11 +222,62 @@ def test_ath_process_runner_reports_missing_wine_on_linux(tmp_path: Path, monkey
         )
 
 
-def test_ath_process_runner_stop_terminates_active_process(monkeypatch) -> None:
+def test_ath_process_runner_stop_kills_posix_process_group(monkeypatch) -> None:
     runner = AthProcessRunner()
     process = _FakeAthProcess()
     runner._process = process
+    killpg_calls = []
     monkeypatch.setattr("blab.ath.os.name", "posix")
+    monkeypatch.setattr("blab.ath.os.getpgid", lambda pid: 54321, raising=False)
+    monkeypatch.setattr("blab.ath.os.killpg", lambda pgid, sig: killpg_calls.append((pgid, sig)), raising=False)
+
+    runner.stop()
+
+    assert runner.cancel_requested
+    assert killpg_calls == [(54321, signal.SIGTERM)]
+    assert not process.terminated
+
+
+def test_ath_process_runner_stop_escalates_to_sigkill_when_group_survives(monkeypatch) -> None:
+    runner = AthProcessRunner()
+
+    class _StubbornProcess(_FakeAthProcess):
+        def __init__(self):
+            super().__init__()
+            self.wait_calls = 0
+
+        def wait(self, timeout=None):
+            self.wait_calls += 1
+            if self.wait_calls == 1:
+                raise subprocess.TimeoutExpired(cmd="ath", timeout=timeout)
+            return self.returncode
+
+    process = _StubbornProcess()
+    runner._process = process
+    killpg_calls = []
+    monkeypatch.setattr("blab.ath.os.name", "posix")
+    monkeypatch.setattr("blab.ath.os.getpgid", lambda pid: 54321, raising=False)
+    monkeypatch.setattr("blab.ath.os.killpg", lambda pgid, sig: killpg_calls.append((pgid, sig)), raising=False)
+
+    runner.stop()
+
+    assert killpg_calls == [
+        (54321, signal.SIGTERM),
+        (54321, getattr(signal, "SIGKILL", signal.SIGTERM)),
+    ]
+    assert not process.terminated
+
+
+def test_ath_process_runner_stop_falls_back_to_terminate_without_process_group(monkeypatch) -> None:
+    runner = AthProcessRunner()
+    process = _FakeAthProcess()
+    runner._process = process
+
+    def raise_process_lookup(pid):
+        raise ProcessLookupError(pid)
+
+    monkeypatch.setattr("blab.ath.os.name", "posix")
+    monkeypatch.setattr("blab.ath.os.getpgid", raise_process_lookup, raising=False)
 
     runner.stop()
 
@@ -403,6 +487,12 @@ def test_gmsh_worker_can_be_cancelled_through_ath_runner(tmp_path: Path, monkeyp
     process = _CancellingGmshProcess()
     monkeypatch.setattr("blab.ath.subprocess.Popen", lambda *args, **kwargs: process)
     monkeypatch.setattr("blab.ath.os.name", "posix")
+
+    def raise_process_lookup(pid):
+        raise ProcessLookupError(pid)
+
+    # Pin the terminate() fallback: the fake process has no real process group.
+    monkeypatch.setattr("blab.ath.os.getpgid", raise_process_lookup, raising=False)
 
     with pytest.raises(AthCancelledError):
         runner._run_gmsh_worker(

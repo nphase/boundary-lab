@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
+from blab.ath import ath_runtime_error
 from blab.generators.ath import ATH_PROVIDER_ID
 from blab.generators.base import GenerationCompleted, GenerationRequest
 from blab.generators.registry import generator_info
@@ -79,6 +80,13 @@ class GeometryWorkflowController(QObject):
         if document is None:
             self._view.warn("No waveguide design", "Add a waveguide design before generating.")
             return
+        if document.provider_id == ATH_PROVIDER_ID:
+            # Pre-flight so a missing Wine surfaces as one clear warning instead
+            # of a mid-generation failure that has already invalidated results.
+            reason = ath_runtime_error()
+            if reason is not None:
+                self._view.warn("Ath geometry generation unavailable", reason)
+                return
         mesh_name = generator_mesh_name(document)
         case_name = f"{mesh_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{document.id}"
         run_root = GENERATED_GEOMETRY_ROOT

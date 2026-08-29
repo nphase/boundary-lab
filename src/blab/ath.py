@@ -7,6 +7,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -133,16 +134,70 @@ def ath_mirror_axes_from_config_text(config_text: str) -> tuple[str, ...]:
     )
 
 
+def ath_runtime_error() -> str | None:
+    """Return a user-facing reason Ath generation cannot run here, or None if it can.
+
+    Ath is a Windows executable; on Linux/macOS it runs through Wine. Everything
+    else in the application (mesh import, solving, plotting) works without it.
+    """
+    if sys.platform not in WINE_PLATFORMS:
+        return None
+    if shutil.which("wine") is not None:
+        return None
+    return (
+        "Ath geometry generation on Linux/macOS requires Wine to run the bundled Windows "
+        "Ath executable, but no 'wine' executable was found on PATH. Install Wine (macOS: "
+        "'brew install --cask wine-stable'; Linux: your distribution's wine package) "
+        "and restart Boundary Lab. Mesh import, solving, and plotting are unaffected."
+    )
+
+
 def _ath_process_command(ath_exe: Path, config_path: Path) -> list[str]:
     if sys.platform not in WINE_PLATFORMS:
         return [str(ath_exe), str(config_path), "-b"]
 
-    wine_exe = shutil.which("wine")
-    if wine_exe is None:
-        raise RuntimeError(
-            "Ath.exe execution on Linux/macOS requires Wine, but no 'wine' executable was found on PATH."
-        )
-    return [wine_exe, str(ath_exe), str(config_path), "-b"]
+    reason = ath_runtime_error()
+    if reason is not None:
+        raise RuntimeError(reason)
+    return [str(shutil.which("wine")), str(ath_exe), str(config_path), "-b"]
+
+
+def _process_group_popen_kwargs() -> dict[str, object]:
+    """Popen kwargs that place the child in its own killable process group.
+
+    Wine and the Gmsh worker spawn their own children (wineserver, gmsh); the
+    group lets stop() take the whole tree down on POSIX, mirroring taskkill /T
+    on Windows.
+    """
+    if os.name == "nt":
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+    return {"start_new_session": True}
+
+
+def _stop_posix_process_group(process: subprocess.Popen[str]) -> bool:
+    """SIGTERM then SIGKILL the child's process group; False falls back to terminate()."""
+    try:
+        pgid = os.getpgid(process.pid)
+        os.killpg(pgid, signal.SIGTERM)
+    except (AttributeError, ProcessLookupError, PermissionError, OSError):
+        # AttributeError: tests exercise this path with os.name patched to
+        # "posix" on Windows, where killpg/getpgid do not exist.
+        return False
+    try:
+        process.wait(timeout=5.0)
+        return True
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        # getattr: SIGKILL is absent on Windows, where tests patch os.name to "posix".
+        os.killpg(pgid, getattr(signal, "SIGKILL", signal.SIGTERM))
+    except (ProcessLookupError, PermissionError, OSError):
+        return False
+    try:
+        process.wait(timeout=5.0)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -203,10 +258,6 @@ class AthProcessRunner:
         log_path = output_dir / "ath.log"
         config_path.write_text(config_text, encoding="utf-8")
 
-        creationflags = 0
-        if os.name == "nt":
-            creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-
         self._cancel_requested = False
         self._process = subprocess.Popen(
             _ath_process_command(ath_exe, config_path),
@@ -214,7 +265,7 @@ class AthProcessRunner:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            creationflags=creationflags,
+            **_process_group_popen_kwargs(),
         )
         try:
             stdout, stderr = self._process.communicate(timeout=timeout_s)
@@ -288,14 +339,13 @@ class AthProcessRunner:
             "--result",
             str(result_path),
         ]
-        creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
         self._process = subprocess.Popen(
             command,
             cwd=output_dir,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            creationflags=creationflags,
+            **_process_group_popen_kwargs(),
         )
         if self._cancel_requested:
             self.stop()
@@ -340,6 +390,8 @@ class AthProcessRunner:
                     return
             except (OSError, subprocess.TimeoutExpired):
                 pass
+        elif _stop_posix_process_group(process):
+            return
         process.terminate()
         try:
             process.wait(timeout=5.0)
