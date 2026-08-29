@@ -87,6 +87,27 @@ def test_project_file_round_trip(tmp_path) -> None:
     assert json.loads(project_path.read_text(encoding="utf-8"))["schema_version"] == PROJECT_SCHEMA_VERSION
 
 
+def test_foreign_absolute_mesh_paths_survive_loading_on_any_platform(tmp_path) -> None:
+    """A Windows-absolute path must not be re-anchored onto the project dir on POSIX."""
+    payload = build_project_payload(
+        generator_documents=[],
+        active_generator_document_id=None,
+        imported_meshes=[
+            {"name": "win", "source_file": "C:/meshes/enclosure.msh", "cleaned_file": None, "enabled": True},
+            {"name": "posix", "source_file": "/meshes/enclosure.msh", "cleaned_file": None, "enabled": True},
+            {"name": "relative", "source_file": "meshes/enclosure.msh", "cleaned_file": None, "enabled": True},
+        ],
+        source_config_by_name={},
+    )
+
+    loaded = read_project_file(write_project_file(tmp_path / "paths_project", payload))
+
+    meshes = {mesh["name"]: mesh["source_file"] for mesh in loaded["imported_meshes"]}
+    assert meshes["win"] == "C:/meshes/enclosure.msh"
+    assert meshes["posix"] == "/meshes/enclosure.msh"
+    assert Path(meshes["relative"]) == (tmp_path / "meshes" / "enclosure.msh").resolve()
+
+
 def test_pending_legacy_source_configuration_can_coexist_with_partial_physical_system() -> None:
     payload = build_project_payload(
         generator_documents=[],
