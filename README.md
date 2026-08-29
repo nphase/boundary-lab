@@ -31,11 +31,28 @@ While not required, if modeling in Autodesk Fusion, the [Fusion2Msh](https://git
 
 While not required, if modeling in Autodesk Fusion, the [Fusion2Msh](https://github.com/JWSound/fusiontomsh) add-in is strongly recommended for quick imports of models into Boundary Lab.
 
+## macOS quick start
+
+1. Double-click `01_install_update_boundary-lab.command` in the repository
+   folder (right-click > **Open** the first time if macOS blocks the unsigned
+   script). The installer creates the Python environment and can optionally
+   prepare the Julia BEAT Engine CPU solver.
+2. Double-click `02_start_boundary_lab.command` to launch Boundary Lab.
+3. Optional: install Wine (`brew install --cask wine-stable`; Apple Silicon
+   first needs `softwareupdate --install-rosetta`) to enable Ath waveguide
+   geometry generation. Everything else works without it.
+
+See the macOS section of
+[Installation and Setup](docs/Installation%20and%20Setup.md) for details.
+
 ## Solver Requirements
 
 Boundary Lab currently has five selectable BEM solver backends in application
 preferences: Server, BEAT Engine Nvidia CUDA, BEAT Engine CPU, BEAT Engine AMD
-ROCm, and Bempp OpenCL CPU.
+ROCm, and Bempp OpenCL CPU. On macOS the CUDA and ROCm backends are hidden
+(the hardware does not exist on Macs), and on Apple Silicon the Bempp OpenCL
+backend is also hidden (macOS provides no CPU OpenCL device); BEAT Engine CPU
+and Server remain available, with BEAT Engine CPU as the default.
 
 ### BEAT Engine CUDA GPU Solver Requirements
 
