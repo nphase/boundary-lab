@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 from blab.config import ChannelConfig, CrossoverConfig
 from blab.paths import APP_ROOT
 from blab.solvers.http_server import query_server_health
-from blab.solvers.registry import backend_info, backend_label_to_id, normalize_backend_id
+from blab.solvers.registry import backend_info, backend_label_to_id, default_solve_backend, normalize_backend_id
 from blab.ui.drag_drop import local_drop_paths
 from blab.ui.file_dialogs import FileDialogService
 from blab.ui.server_tokens import load_server_access_token, remember_server_access_token
@@ -194,7 +194,7 @@ class PreferencesDialog(QDialog):
         current_backend = normalize_backend_id(preferences.solve_backend)
         backend_label = next(
             (label for label, value in self.solve_backend_options.items() if value == current_backend),
-            "Bempp (OpenCL CPU)",
+            next(iter(self.solve_backend_options), ""),
         )
         self.solve_backend_combo.setCurrentText(backend_label)
 
@@ -239,7 +239,7 @@ class PreferencesDialog(QDialog):
         self.normalized_channel_correction_check.setChecked(preferences.normalized_channel_correction)
 
         def update_backend_fields(label: str) -> None:
-            backend_id = self.solve_backend_options.get(label, "local")
+            backend_id = self.solve_backend_options.get(label, default_solve_backend())
             uses_remote = backend_info(backend_id).capabilities.is_remote
             self.solve_server_url_edit.setEnabled(uses_remote)
             self.check_server_button.setEnabled(uses_remote)

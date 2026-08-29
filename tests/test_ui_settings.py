@@ -31,6 +31,43 @@ class MemorySettings:
         self.values[key] = value
 
 
+def _pretend_apple_silicon(monkeypatch) -> None:
+    monkeypatch.setattr("blab.solvers.registry.sys.platform", "darwin")
+    monkeypatch.setattr("blab.solvers.registry.platform_module.machine", lambda: "arm64")
+
+
+def test_default_solve_backend_is_beat_cpu_on_macos(monkeypatch) -> None:
+    _pretend_apple_silicon(monkeypatch)
+
+    assert GuiPreferences().solve_backend == "beat_cpu"
+    assert load_gui_preferences(MemorySettings()).solve_backend == "beat_cpu"
+
+
+def test_default_solve_backend_is_bempp_elsewhere(monkeypatch) -> None:
+    monkeypatch.setattr("blab.solvers.registry.sys.platform", "win32")
+
+    assert GuiPreferences().solve_backend == "local"
+
+
+def test_stored_backend_unavailable_on_this_platform_is_coerced(monkeypatch) -> None:
+    """Settings copied from a Windows machine may name a CUDA/ROCm backend."""
+    _pretend_apple_silicon(monkeypatch)
+
+    for stored in ("beat_cuda", "beat_rocm", "local"):
+        loaded = load_gui_preferences(MemorySettings({"preferences/solve_backend": stored}))
+        assert loaded.solve_backend == "beat_cpu", stored
+
+    kept = load_gui_preferences(MemorySettings({"preferences/solve_backend": "server"}))
+    assert kept.solve_backend == "server"
+
+
+def test_stored_backend_is_kept_off_macos(monkeypatch) -> None:
+    monkeypatch.setattr("blab.solvers.registry.sys.platform", "linux")
+
+    loaded = load_gui_preferences(MemorySettings({"preferences/solve_backend": "beat_cuda"}))
+    assert loaded.solve_backend == "beat_cuda"
+
+
 def test_live_plot_quality_sample_mapping() -> None:
     assert normalize_live_plot_quality("LOW") == "low"
     assert normalize_live_plot_quality("bogus") == "medium"

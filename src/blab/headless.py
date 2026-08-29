@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -136,6 +137,8 @@ def resolve_headless_backend(
         raise ValueError(f"Unknown headless backend {backend_id!r}; expected " + ", ".join(HEADLESS_BACKEND_IDS))
     if requested != HEADLESS_BACKEND_AUTO:
         return requested
+    if sys.platform == "darwin":
+        return "beat_cpu"
     if not _command_available("nvidia-smi") or not _command_available(julia_executable):
         return "beat_cpu"
     command = [

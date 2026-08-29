@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from PySide6.QtCore import QSettings
 
-from blab.solvers.registry import normalize_backend_id
+from blab.solvers.registry import default_solve_backend, normalize_backend_id, unavailable_backend_ids
 from blab.ui.project_state import ProjectPreferencesState
 
 SETTINGS_ORG = "Boundary Lab"
@@ -40,7 +40,7 @@ def application_settings() -> QSettings:
 @dataclass
 class GuiPreferences:
     theme: str = "system"
-    solve_backend: str = "local"
+    solve_backend: str = field(default_factory=default_solve_backend)
     solve_server_url: str = "http://127.0.0.1:8765"
     live_plot_streaming: bool = True
     live_plot_quality: str = "medium"
@@ -153,7 +153,9 @@ def load_gui_preferences(settings: QSettings) -> GuiPreferences:
     defaults = GuiPreferences()
     return GuiPreferences(
         theme=normalize_theme(settings_str(settings, "preferences/theme", defaults.theme)),
-        solve_backend=normalize_backend_id(settings_str(settings, "preferences/solve_backend", defaults.solve_backend)),
+        solve_backend=coerce_available_backend_id(
+            normalize_backend_id(settings_str(settings, "preferences/solve_backend", defaults.solve_backend))
+        ),
         solve_server_url=settings_str(settings, "preferences/solve_server_url", defaults.solve_server_url),
         live_plot_streaming=settings_bool(
             settings,
@@ -318,6 +320,17 @@ def load_balloon_angle_precision_deg(settings: QSettings, defaults: GuiPreferenc
             )
         )
     return defaults.balloon_angle_precision_deg
+
+
+def coerce_available_backend_id(backend_id: str) -> str:
+    """Map a stored backend that cannot run on this platform to the platform default.
+
+    Settings copied from another machine (e.g. Windows) may name a CUDA/ROCm
+    backend that does not exist on macOS.
+    """
+    if backend_id in unavailable_backend_ids():
+        return default_solve_backend()
+    return backend_id
 
 
 def normalize_theme(theme: object) -> str:
