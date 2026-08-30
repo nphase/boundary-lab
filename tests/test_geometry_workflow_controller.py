@@ -8,6 +8,7 @@ recording fakes rather than a real window.
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -126,6 +127,27 @@ def test_generating_without_a_design_warns_instead_of_starting(controller) -> No
 
     assert controller.view.warnings == [("No waveguide design", "Add a waveguide design before generating.")]
     assert controller.geometry.started == []
+
+
+def test_missing_wine_warns_before_the_generation_touches_any_state(controller, monkeypatch) -> None:
+    """Regression: a missing Wine used to fail mid-run, after results were invalidated."""
+    controller.inputs._document = SimpleNamespace(id="doc-1", name="waveguide", provider_id="ath", source=None)
+    monkeypatch.setattr(
+        "blab.ui.main_window.geometry_workflow.ath_runtime_error",
+        lambda: "Ath geometry generation requires Wine.",
+    )
+    invalidations: list[str] = []
+    controller.solve_results_invalidated.connect(invalidations.append)
+
+    controller.generate_geometry()
+
+    assert controller.view.warnings == [
+        ("Ath geometry generation unavailable", "Ath geometry generation requires Wine.")
+    ]
+    assert controller.geometry.started == []
+    assert controller.view.phases == []
+    assert controller.view.cursor == []
+    assert invalidations == []
 
 
 def test_a_running_solve_blocks_a_generation(controller) -> None:

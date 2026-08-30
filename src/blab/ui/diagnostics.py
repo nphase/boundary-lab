@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import platform
+import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
@@ -161,6 +162,22 @@ def _opencl_devices() -> list[str]:
 
 
 def _system_ram_text() -> str:
+    if sys.platform == "darwin":
+        try:
+            completed = subprocess.run(
+                ["sysctl", "-n", "hw.memsize"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=5.0,
+            )
+            total_bytes = int(completed.stdout.strip())
+            if completed.returncode == 0 and total_bytes > 0:
+                return f"{total_bytes / (1024**3):.1f} GiB"
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
+        return "unknown"
+
     if sys.platform != "win32":
         return "unknown"
 

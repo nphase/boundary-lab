@@ -2,6 +2,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 from blab.config import SimulationConfig
 from blab.solvers.base import SolveRequest
@@ -32,13 +33,15 @@ from blab.solvers.registry import (
     backend_info,
     backend_label_to_id,
     create_backend,
+    default_solve_backend,
     normalize_backend_id,
     supports_physical_system_solves,
+    unavailable_backend_ids,
 )
 
 
 def test_solver_backend_registry_keeps_legacy_ids_available() -> None:
-    labels = backend_label_to_id()
+    labels = backend_label_to_id(platform="win32", machine="AMD64")
 
     assert labels["Server"] == "server"
     assert labels["BEAT Engine (Nvidia CUDA)"] == "beat_cuda"
@@ -69,9 +72,27 @@ def test_solver_backend_registry_keeps_legacy_ids_available() -> None:
     assert backend_info("beat_cuda").capabilities.supports_symmetry is True
     assert backend_info("beat_cpu").capabilities.supports_symmetry is True
     assert backend_info("beat_rocm").capabilities.supports_symmetry is True
-    assert "beat_cuda" in {info.backend_id for info in available_backend_infos()}
-    assert "beat_cpu" in {info.backend_id for info in available_backend_infos()}
-    assert "beat_rocm" in {info.backend_id for info in available_backend_infos()}
+    windows_backends = {info.backend_id for info in available_backend_infos(platform="win32", machine="AMD64")}
+    assert {"server", "beat_cuda", "beat_cpu", "beat_rocm", "local"} <= windows_backends
+
+
+@pytest.mark.parametrize("platform_name", ("win32", "linux"))
+def test_all_backends_are_available_off_macos(platform_name: str) -> None:
+    assert unavailable_backend_ids(platform=platform_name, machine="x86_64") == frozenset()
+    assert default_solve_backend(platform=platform_name) == "local"
+
+
+def test_gpu_and_opencl_backends_are_gated_on_apple_silicon() -> None:
+    assert unavailable_backend_ids(platform="darwin", machine="arm64") == frozenset({"beat_cuda", "beat_rocm", "local"})
+    backends = {info.backend_id for info in available_backend_infos(platform="darwin", machine="arm64")}
+    assert backends == {"server", "beat_cpu"}
+    assert default_solve_backend(platform="darwin") == "beat_cpu"
+
+
+def test_bempp_backend_stays_selectable_on_intel_macs() -> None:
+    assert unavailable_backend_ids(platform="darwin", machine="x86_64") == frozenset({"beat_cuda", "beat_rocm"})
+    backends = {info.backend_id for info in available_backend_infos(platform="darwin", machine="x86_64")}
+    assert backends == {"server", "beat_cpu", "local"}
 
 
 def test_condensed_cpu_backend_id_is_a_compatibility_alias() -> None:

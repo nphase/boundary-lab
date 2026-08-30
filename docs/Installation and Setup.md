@@ -1,14 +1,17 @@
 # Installation and Setup
 
-This guide covers installing, updating, and preparing Boundary Lab on Windows
-and Linux. Only the Python application and GUI are required to design systems,
-import meshes, and inspect projects. Geometry generation through Ath and each
-solver backend have their own runtime requirements described below.
+This guide covers installing, updating, and preparing Boundary Lab on Windows,
+Linux, and macOS. Only the Python application and GUI are required to design
+systems, import meshes, and inspect projects. Geometry generation through Ath
+and each solver backend have their own runtime requirements described below.
 
 Boundary Lab requires Python 3.11 or newer.
 
 The guided Windows scripts target 64-bit Windows 10 and 11. The Linux commands
 below target an x86-64 Debian or Ubuntu desktop, including Ubuntu under WSL2.
+The macOS instructions cover Apple Silicon and Intel Macs; on Apple Silicon
+the selectable solve backends are BEAT Engine (CPU) and Server, because macOS
+has no CUDA or ROCm hardware and ships no CPU OpenCL device for bempp-cl.
 The Python application and BEAT Engine CPU backend may work on other Linux
 architectures, but the bundled Windows Ath executable requires an
 x86-compatible Wine environment.
@@ -108,22 +111,76 @@ The xcb libraries in the Linux prerequisite command are required for this
 backend. Avoid setting `QT_QPA_PLATFORM` globally because it would affect every
 Qt application in the shell environment.
 
+## macOS
+
+### Guided installation
+
+The recommended macOS path uses the two shell scripts in the repository:
+
+1. Double-click `01_install_update_boundary-lab.command` in Finder (or run it
+   from Terminal). If macOS blocks the unsigned script, right-click it and
+   choose **Open**, or allow it under **System Settings > Privacy & Security**.
+2. Allow the script to install Git (Apple's Command Line Tools), Python, or
+   Julia if a prerequisite is missing. Prerequisites are offered through
+   Homebrew when it is installed; otherwise the script prints the manual
+   install commands. Run the script again when instructed.
+3. Choose whether to prepare the optional Julia-based BEAT Engine CPU solver.
+   The CUDA and ROCm solvers do not apply on macOS and are not offered.
+4. Double-click `02_start_boundary_lab.command` to launch the application.
+
+### Manual macOS installation
+
+Install Git (bundled with Apple's Command Line Tools: `xcode-select
+--install`) and Python 3.11 or newer (`brew install python@3.12`, or from
+[python.org](https://www.python.org/downloads/)), then run the following from
+the repository folder in Terminal:
+
+```bash
+git clone https://github.com/JWSound/boundary-lab.git
+cd boundary-lab
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[gui]"
+blab gui
+```
+
+For solving, install Julia (`brew install juliaup && juliaup default release`)
+and prepare the BEAT Engine CPU project as described under
+[BEAT Engine CPU](#beat-engine-cpu). Larger solves can be offloaded to a
+Boundary Lab server running on a Linux or Windows machine with a GPU through
+**Edit > Preferences > BEM Solver > Server**.
+
+### Ath geometry generation on macOS
+
+Ath waveguide generation runs the bundled Windows Ath executable through Wine.
+Without Wine, Boundary Lab still works for mesh import, solving, and plotting;
+only **Generate** is unavailable and explains what is missing.
+
+```bash
+softwareupdate --install-rosetta   # Apple Silicon only, once
+brew install --cask wine-stable
+```
+
+The bundled Ath executable is 64-bit (x86-64), so a standard 64-bit Wine
+works; on Apple Silicon it runs through Rosetta 2. The first generation after
+installing Wine can be slow while Wine creates its prefix.
+
 ## Ath geometry generation on Linux
 
 Boundary Lab automatically invokes the bundled `ath.exe` through `wine` on
-Linux. The bundled Ath executable is 32-bit; Gmsh runs natively through the
-Python package installed with Boundary Lab.
+Linux. The bundled Ath executable is 64-bit (x86-64) and runs in Wine's
+standard 64-bit/WoW64 prefix; Gmsh runs natively through the Python package
+installed with Boundary Lab.
 
 On Debian or Ubuntu:
 
 ```bash
-sudo dpkg --add-architecture i386
 sudo apt update
-sudo apt install --install-recommends wine wine64 wine32:i386
+sudo apt install --install-recommends wine wine64
 ```
 
-Wine's default 64-bit/WoW64 prefix supports Ath. An optional dedicated prefix
-can be initialized with:
+An optional dedicated prefix can be initialized with:
 
 ```bash
 export WINEPREFIX="$HOME/.wine-boundary-lab"
@@ -150,6 +207,10 @@ BEM and coupled FEM-BEM systems, including X and XY symmetry.
 | BEAT Engine CPU | Julia and CPU BLAS/LAPACK | Yes | Yes |
 | BEAT Engine Nvidia CUDA | Julia and supported NVIDIA GPU | Yes | Yes |
 | BEAT Engine AMD ROCm | Julia, AMDGPU.jl, and a functional ROCm SDK | Yes | Yes |
+
+On macOS the CUDA and ROCm backends are hidden because the hardware does not
+exist on Macs, and on Apple Silicon the Bempp OpenCL backend is hidden because
+macOS provides no CPU OpenCL device. BEAT Engine CPU is the macOS default.
 
 The server backend can submit exterior or coupled jobs to another Boundary Lab
 installation. The ROCm path uses GPU-resident regular and Duffy singular operator
@@ -286,10 +347,11 @@ elements. The following values are planning estimates rather than hard limits:
 ## Updating an installation
 
 On Windows, rerun `01_install_update_boundary-lab.bat` and accept the update
-prompt. Automatic updates require a clean checkout on the `main` branch and use
-a fast-forward-only pull.
+prompt; on macOS, rerun `01_install_update_boundary-lab.command`. Automatic
+updates require a clean checkout on the `main` branch and use a
+fast-forward-only pull.
 
-For a manual Windows or Linux checkout:
+For a manual Windows, Linux, or macOS checkout:
 
 ```bash
 git pull --ff-only
@@ -308,6 +370,8 @@ blab server --host 127.0.0.1 --port 8765 --solver bempp_cpu
 blab server --host 127.0.0.1 --port 8765 --solver beat_cpu --julia-threads auto
 blab server --host 127.0.0.1 --port 8765 --solver beat_cuda
 ```
+
+On a macOS host, use `--solver beat_cpu`.
 
 Configure the GUI through **Edit > Preferences > BEM Solver > Server** and set
 the server URL. See [Boundary Lab Server](Boundary%20Lab%20Server.md) for

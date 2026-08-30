@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from blab.observation_planes import observation_planes_from_payload
@@ -307,6 +307,16 @@ def _normalize_symmetry(value: Any) -> str:
     return symmetry if symmetry in {"off", "x", "xy"} else "off"
 
 
+def _is_absolute_on_any_platform(text: str) -> bool:
+    """True for paths absolute under Windows or POSIX rules.
+
+    Project files travel between machines: a Windows-absolute path such as
+    ``C:/meshes/a.msh`` must not be re-anchored onto the project directory when
+    the project is opened on macOS or Linux (and vice versa).
+    """
+    return PureWindowsPath(text).is_absolute() or PurePosixPath(text).is_absolute()
+
+
 def _resolve_path_fields(payload: dict[str, Any], base_dir: Path, fields: tuple[str, ...]) -> None:
     for field in fields:
         value = payload.get(field)
@@ -315,10 +325,9 @@ def _resolve_path_fields(payload: dict[str, Any], base_dir: Path, fields: tuple[
         text = str(value).strip()
         if not text:
             continue
-        path = Path(text)
-        if path.is_absolute():
+        if _is_absolute_on_any_platform(text):
             continue
-        payload[field] = str((base_dir / path).resolve())
+        payload[field] = str((base_dir / Path(text)).resolve())
 
 
 def _relativize_path_fields(payload: dict[str, Any], base_dir: Path, fields: tuple[str, ...]) -> None:

@@ -177,6 +177,7 @@ def test_project_cli_exposes_validate_and_solve_commands() -> None:
 
 
 def test_auto_backend_prefers_functional_cuda(monkeypatch) -> None:
+    monkeypatch.setattr("blab.headless.sys.platform", "linux")
     monkeypatch.setattr(headless_module, "_command_available", lambda _command: True)
     calls = []
 
@@ -192,11 +193,24 @@ def test_auto_backend_prefers_functional_cuda(monkeypatch) -> None:
 
 
 def test_auto_backend_falls_back_to_cpu_when_cuda_is_unavailable(monkeypatch) -> None:
+    monkeypatch.setattr("blab.headless.sys.platform", "linux")
     monkeypatch.setattr(headless_module, "_command_available", lambda _command: True)
     monkeypatch.setattr(
         headless_module.subprocess,
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(returncode=1),
+    )
+
+    assert resolve_headless_backend() == "beat_cpu"
+
+
+def test_auto_backend_skips_the_cuda_probe_on_macos(monkeypatch) -> None:
+    monkeypatch.setattr("blab.headless.sys.platform", "darwin")
+    monkeypatch.setattr(headless_module, "_command_available", lambda _command: True)
+    monkeypatch.setattr(
+        headless_module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: pytest.fail("macOS auto mode should not probe CUDA"),
     )
 
     assert resolve_headless_backend() == "beat_cpu"

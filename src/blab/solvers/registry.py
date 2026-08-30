@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import platform as platform_module
+import sys
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -101,8 +103,35 @@ def backend_condenses_fem_interior(backend_id: str) -> bool:
     return normalize_backend_id(backend_id) in CONDENSING_BACKEND_IDS
 
 
-def available_backend_infos() -> tuple[SolverBackendInfo, ...]:
-    return tuple(info for info in _BACKENDS.values() if info.available)
+def unavailable_backend_ids(platform: str | None = None, machine: str | None = None) -> frozenset[str]:
+    """Return backend ids that cannot run on the given platform (default: this machine).
+
+    macOS has no CUDA or ROCm hardware, and Apple Silicon ships no CPU OpenCL
+    device for bempp-cl; Intel Macs keep the bempp backend selectable.
+    """
+    platform = sys.platform if platform is None else platform
+    machine = platform_module.machine() if machine is None else machine
+    if platform != "darwin":
+        return frozenset()
+    gated = {"beat_cuda", "beat_rocm"}
+    if machine == "arm64":
+        gated.add("local")
+    return frozenset(gated)
+
+
+def default_solve_backend(platform: str | None = None) -> str:
+    """Return the default solve backend for the given platform (default: this machine).
+
+    OpenCL is deprecated on macOS, so BEAT Engine CPU is the default there even
+    on Intel Macs where the bempp backend remains selectable.
+    """
+    platform = sys.platform if platform is None else platform
+    return "beat_cpu" if platform == "darwin" else "local"
+
+
+def available_backend_infos(platform: str | None = None, machine: str | None = None) -> tuple[SolverBackendInfo, ...]:
+    gated = unavailable_backend_ids(platform=platform, machine=machine)
+    return tuple(info for info in _BACKENDS.values() if info.available and info.backend_id not in gated)
 
 
 def backend_info(backend_id: str) -> SolverBackendInfo:
@@ -150,8 +179,8 @@ def normalize_backend_id(backend_id: str) -> str:
     return aliases.get(text, text or "local")
 
 
-def backend_label_to_id() -> dict[str, str]:
-    return {info.label: info.backend_id for info in available_backend_infos()}
+def backend_label_to_id(platform: str | None = None, machine: str | None = None) -> dict[str, str]:
+    return {info.label: info.backend_id for info in available_backend_infos(platform=platform, machine=machine)}
 
 
 def _create_bempp_local_backend() -> SolverBackend:
